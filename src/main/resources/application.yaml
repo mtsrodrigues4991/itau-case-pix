@@ -9,6 +9,10 @@ spring:
     password: ${POSTGRES_PASSWORD:pix}
     hikari:
       maximum-pool-size: 40
+      connection-timeout: 2000
+      data-source-properties:
+        socketTimeout: 5
+        tcpKeepAlive: true
   jpa:
     hibernate:
       ddl-auto: update
