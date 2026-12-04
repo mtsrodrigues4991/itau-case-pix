@@ -1,0 +1,29 @@
+# Gate de release do new-app-chaos: cada PR para o master é medido contra a base antes do merge.
+#
+# O new-app-chaos constrói a base e a candidata do PR (as duas pelo mesmo pipeline), mede as duas
+# em cópias recém-criadas na AKS, nos cenários deste repositório marcados para o gate, e aprova ou
+# barra. O resultado é comentado no PR e aparece na tela "Gates" do app.
+#
+# Sem segredo: o job entra no app com o token OIDC do GitHub Actions (id-token: write), e o app
+# aceita este repositório (GATE_OIDC_REPOS). O cluster da demo fica desligado fora dos testes:
+# com if-offline: skip o job passa com um aviso de que o PR NÃO foi medido.
+name: Gate de release
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: nac-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    uses: mtsrodrigues4991/new-app-chaos/.github/workflows/nac-gate.yml@main
+    with:
+      app-url: https://new-app-chaos-aa7c69.eastus2.cloudapp.azure.com
+      if-offline: skip
