@@ -2,7 +2,7 @@
 
 Módulo de cadastro de chaves PIX: inclusão, alteração, inativação (soft delete) e consulta.
 
-**Stack:** Java 17 · Spring Boot 4.1.1 · Spring Data JPA · Maven · PostgreSQL (container) · H2 (testes) · JUnit 5 + Mockito + JaCoCo
+**Stack:** Java 17 · Spring Boot 4.1.1 · Spring Data JPA · Spring Security (JWT) · springdoc-openapi · Maven · PostgreSQL (container) · H2 (testes) · JUnit 5 + Mockito + JaCoCo
 
 Tipos de chave implementados: **`celular`, `email`, `cnpj`** (o case exige no mínimo 3 dos 5).
 Consultas implementadas: **por ID**, **por agência + conta**, **por tipo de chave** (o case exige no mínimo 3 das 6, sendo a por ID obrigatória).
@@ -17,7 +17,7 @@ Consultas implementadas: **por ID**, **por agência + conta**, **por tipo de cha
 docker compose up -d
 ```
 
-Sobe um PostgreSQL 16 em `localhost:5432` (banco `pixdb`, usuário `pix`, senha `pix`). O schema é criado pelo Hibernate (`ddl-auto: update`) e o `data.sql` semeia as contas da demo.
+Sobe um PostgreSQL 16 em `localhost:5432` (banco `pixdb`, usuário `pix`, senha `pix`). O schema é criado pelo Hibernate (`ddl-auto: update`) e o `DemoDataSeeder` semeia, na subida, as contas e os usuários da demo (idempotente; numa base anterior ao login ele só preenche o dono das contas que já existem).
 
 ### 2. Subir a aplicação
 
@@ -26,7 +26,7 @@ Sobe um PostgreSQL 16 em `localhost:5432` (banco `pixdb`, usuário `pix`, senha 
 mvnw.cmd spring-boot:run        # Windows
 ```
 
-A API sobe em `http://localhost:8080`.
+A API sobe em `http://localhost:8080`. Documentação OpenAPI em `http://localhost:8080/v3/api-docs` e Swagger UI em `http://localhost:8080/swagger-ui.html` (abertas, sem token).
 
 Toda a configuração sensível vem de variável de ambiente, com default para desenvolvimento local:
 
@@ -36,6 +36,10 @@ Toda a configuração sensível vem de variável de ambiente, com default para d
 | `POSTGRES_USER` | `pix` |
 | `POSTGRES_PASSWORD` | `pix` |
 | `SERVER_PORT` | `8080` |
+| `PIX_AUTH_ENABLED` | `true` (com `false` a API fica aberta, sem login nem dono, como antes) |
+| `JWT_SECRET` | segredo de desenvolvimento (HS256, mínimo 32 bytes; **defina outro fora do dev**) |
+| `JWT_TTL` | `1h` |
+| `PIX_LOAD_USERS` | `500` (usuários de carga semeados) |
 
 ### 3. Rodar os testes
 
@@ -45,16 +49,60 @@ Toda a configuração sensível vem de variável de ambiente, com default para d
 
 Os testes usam **H2 em memória** (profile `test`) e **não dependem de Docker**. O relatório de cobertura sai em `target/site/jacoco/index.html`.
 
-Cobertura atual: **99,3% de linhas / 93,9% de branches** em 116 testes (meta do case: 90%).
+Cobertura atual: **99,2% de linhas / 91,1% de branches** em 134 testes (meta do case: 90%). O `AuthFlowIntegrationTest` sobe o app inteiro com os filtros de segurança ligados e cobre login, 401 sem token, BOLA e o documento OpenAPI.
 
-### Contas semeadas para a demo (`data.sql`)
+### Usuários e contas semeados para a demo
 
-| Agência | Conta | Tipo | Limite de chaves |
-|---|---|---|---|
-| 1234 | 12345678 | PF | 5 |
-| 1234 | 87654321 | PF | 5 |
-| 4321 | 11223344 | PJ | 20 |
-| 0001 | 00000001 | PJ | 20 |
+| Usuário / senha | Agência | Conta | Tipo | Limite de chaves |
+|---|---|---|---|---|
+| `maria` / `maria123` | 1234 | 12345678 | PF | 5 |
+| `maria` / `maria123` | 1234 | 87654321 | PF | 5 |
+| `maria` / `maria123` | 4321 | 11223344 | PJ | 20 |
+| `maria` / `maria123` | 0001 | 00000001 | PJ | 20 |
+| `joao` / `joao123` | 5678 | 11112222 | PF | 5 |
+| `carga0001`...`carga0500` / `carga123` | 9000 | 90000001...90000500 | PJ | 20 |
+
+São usuários de demonstração, com senha conhecida de propósito. Os de carga existem para o teste de carga com identidades: cada usuário virtual loga com um deles e cria chaves na própria conta, sem estourar o limite de uma conta compartilhada.
+
+---
+
+## Login (JWT) e dono por recurso
+
+`POST /api/v1/auth/login` → 200 / 401
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"usuario": "maria", "senha": "maria123"}'
+```
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiJ9...",
+  "tipo": "Bearer",
+  "expiraEmSegundos": 3600,
+  "usuario": "maria",
+  "contas": [
+    { "numeroAgencia": "0001", "numeroConta": "00000001" },
+    { "numeroAgencia": "1234", "numeroConta": "12345678" }
+  ]
+}
+```
+
+Toda rota de `/api/v1/pix-keys` exige `Authorization: Bearer <token>`. O token é um JWT HS256 com `sub` = usuário, `iss` = `pix` e a claim `contas` (`["0001/00000001", ...]`). A sessão é sem estado: nada fica guardado no servidor. O login usa BCrypt (dezenas de ms de CPU), então em teste de carga o ideal é logar uma vez por usuário virtual e reusar o token.
+
+**Dono por recurso.** Cada conta tem um dono, e uma chave pertence ao dono da conta dela. O dono é lido do banco a cada requisição, não só do token.
+
+| Situação | Resposta |
+|---|---|
+| Sem token, token inválido, de outro segredo ou vencido | 401 `{"mensagem": "Token ausente, invalido ou expirado"}` |
+| Usuário ou senha errados (a mensagem não diz qual) | 401 |
+| Consultar, alterar ou inativar chave de outro usuário pelo id | 404, igual a chave inexistente (não revela que o id existe) |
+| Incluir chave em conta de outro usuário, ou mover a própria chave para ela | 403 |
+| Filtro por agência + conta de outro usuário | 404 (nenhum resultado) |
+| Filtro só por tipo de chave | devolve só as chaves das contas do usuário |
+
+Nos exemplos de `curl` abaixo, acrescente `-H "Authorization: Bearer $TOKEN"`.
 
 ---
 
@@ -217,7 +265,7 @@ O enunciado tem alguns pontos ambíguos ou contraditórios. Abaixo o que foi dec
 O objetivo da seção "Alteração" diz *"permitir alteração do valor de uma chave registrada... alterar um e-mail, telefone, CNPJ/CPF já cadastrado"*, mas os critérios de aceite 3 e 4 da mesma seção dizem que o tipo e o valor da chave **não** podem ser alterados — e a tabela 2 (dados de entrada) sequer traz esses campos. Prevaleceram os critérios de aceite e a tabela: `PUT` altera só o vínculo (conta e titular), e `tipoChave`/`valorChave` são imutáveis na entidade (`updatable = false`). Trocar o valor de uma chave é, na prática, inativar a antiga e incluir uma nova.
 
 **2. PF/PJ vem da entidade `Account`, não do payload.**
-O limite é 5 chaves para PF e 20 para PJ, mas a tabela de entrada não traz documento do titular — não há como inferir a natureza da conta pelo payload. O banco já conhece o tipo de cada conta, então existe a entidade `Account` (agência + conta + `tipoPessoa`), semeada via `data.sql`, e o limite é lido dela. Consequência: **incluir chave numa agência+conta desconhecida devolve 422** — a conta precisa existir no banco. Não há relacionamento JPA entre `Account` e `PixKey`; a ligação é um lookup por agência + conta, o que mantém as duas tabelas independentes.
+O limite é 5 chaves para PF e 20 para PJ, mas a tabela de entrada não traz documento do titular — não há como inferir a natureza da conta pelo payload. O banco já conhece o tipo de cada conta, então existe a entidade `Account` (agência + conta + `tipoPessoa`), semeada na subida pelo `DemoDataSeeder`, e o limite é lido dela. Consequência: **incluir chave numa agência+conta desconhecida devolve 422** — a conta precisa existir no banco. Não há relacionamento JPA entre `Account` e `PixKey`; a ligação é um lookup por agência + conta, o que mantém as duas tabelas independentes.
 
 **3. Formato de data diferente entre operações — é intencional.**
 As tabelas 3 e 4 (alteração e inativação) declaram `DATETIME`; a tabela 5 (consulta) declara `DATE (dd/mm/aaaa)`. Em vez de uniformizar, a implementação segue o enunciado à risca: alteração/inativação devolvem ISO-8601 (`2026-09-15T10:30:00`) e as consultas devolvem `15/09/2026`. É por isso que existem DTOs de resposta distintos — cada um espelha uma tabela do enunciado.
@@ -246,11 +294,18 @@ O enunciado escreve `poupança`; o campo é texto livre vindo do cliente. `Accou
 **11. HTTP 422 no Spring 7.**
 No Spring Framework 7 a constante do 422 foi renomeada de `UNPROCESSABLE_ENTITY` para `UNPROCESSABLE_CONTENT`, acompanhando a RFC 9110. É rigorosamente o mesmo status code pedido pelo case.
 
+**12. Login e dono por recurso não estão no case.**
+Foram acrescentados depois, como base para testes de segurança sob carga (BOLA e "sem token nunca 200") no new-app-chaos. Chave de outro usuário responde 404, e não 403, para não confirmar que o id existe (recomendação da OWASP para BOLA); já incluir numa conta alheia responde 403, porque ali quem chama já informou a conta. A ordem das checagens na inclusão mantém a conta desconhecida como 422, igual ao case.
+
 ---
 
 ## Estrutura
 
 ```
+src/main/java/com/itau/pix/
+  auth/         login, JWT (SecurityConfig, TokenService, AuthService), Acesso (dono por recurso)
+  seed/         DemoDataSeeder: contas e usuarios da demo e de carga
+  OpenApiConfig documento OpenAPI com o esquema Bearer
 src/main/java/com/itau/pix/pixkeys/
   controller/   PixKeyController
   service/      PixKeyService
@@ -262,7 +317,6 @@ src/main/java/com/itau/pix/pixkeys/
 src/main/resources/
   application.yaml        profile default → Postgres via env vars
   application-test.yaml   profile test    → H2 em memória
-  data.sql                seed de contas PF e PJ
 docker-compose.yml
 ```
 

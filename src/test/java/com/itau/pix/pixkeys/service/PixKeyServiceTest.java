@@ -1,5 +1,7 @@
 package com.itau.pix.pixkeys.service;
 
+import com.itau.pix.auth.Acesso;
+import com.itau.pix.auth.ContaRef;
 import com.itau.pix.pixkeys.domain.Account;
 import com.itau.pix.pixkeys.domain.AccountType;
 import com.itau.pix.pixkeys.domain.KeyStatus;
@@ -11,6 +13,7 @@ import com.itau.pix.pixkeys.dto.InactivatedPixKeyResponse;
 import com.itau.pix.pixkeys.dto.PixKeyResponse;
 import com.itau.pix.pixkeys.dto.PixKeySearchResponse;
 import com.itau.pix.pixkeys.dto.UpdatePixKeyRequest;
+import com.itau.pix.pixkeys.exception.AcessoNegadoException;
 import com.itau.pix.pixkeys.exception.PixKeyNotFoundException;
 import com.itau.pix.pixkeys.exception.PixValidationException;
 import com.itau.pix.pixkeys.repository.AccountRepository;
@@ -44,6 +47,7 @@ class PixKeyServiceTest {
 
     private static final String AGENCIA = "1234";
     private static final String CONTA = "12345678";
+    private static final Acesso LIVRE = Acesso.livre();
 
     @Mock
     private PixKeyRepository pixKeyRepository;
@@ -87,7 +91,7 @@ class PixKeyServiceTest {
             contaCadastrada(PersonType.PF, 0);
             when(pixKeyRepository.save(any(PixKey.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            UUID id = service.incluir(requisicaoDeInclusao("email", "  Maria.Silva@Itau.COM.br "));
+            UUID id = service.incluir(requisicaoDeInclusao("email", "  Maria.Silva@Itau.COM.br "), LIVRE);
 
             ArgumentCaptor<PixKey> captor = ArgumentCaptor.forClass(PixKey.class);
             verify(pixKeyRepository).save(captor.capture());
@@ -108,7 +112,7 @@ class PixKeyServiceTest {
             contaCadastrada(PersonType.PF, 0);
             when(pixKeyRepository.save(any(PixKey.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            service.incluir(requisicaoDeInclusao("celular", "+55 (11) 98765-4321"));
+            service.incluir(requisicaoDeInclusao("celular", "+55 (11) 98765-4321"), LIVRE);
 
             ArgumentCaptor<PixKey> captor = ArgumentCaptor.forClass(PixKey.class);
             verify(pixKeyRepository).save(captor.capture());
@@ -120,7 +124,7 @@ class PixKeyServiceTest {
         void rejeitaDuplicada() {
             when(pixKeyRepository.existsByValorChave("maria@itau.com.br")).thenReturn(true);
 
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Ja existe chave PIX cadastrada");
 
@@ -133,7 +137,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.existsByValorChave(anyString())).thenReturn(false);
             when(accountRepository.findByNumeroAgenciaAndNumeroConta(AGENCIA, CONTA)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Conta nao encontrada");
 
@@ -147,7 +151,7 @@ class PixKeyServiceTest {
             contaCadastrada(PersonType.PF, 4);
             when(pixKeyRepository.save(any(PixKey.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            assertThat(service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"))).isNotNull();
+            assertThat(service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), LIVRE)).isNotNull();
         }
 
         @Test
@@ -156,7 +160,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.existsByValorChave(anyString())).thenReturn(false);
             contaCadastrada(PersonType.PF, 5);
 
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Limite de 5 chaves");
         }
@@ -168,7 +172,7 @@ class PixKeyServiceTest {
             contaCadastrada(PersonType.PJ, 19);
             when(pixKeyRepository.save(any(PixKey.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            assertThat(service.incluir(requisicaoDeInclusao("cnpj", "60.701.190/0001-04"))).isNotNull();
+            assertThat(service.incluir(requisicaoDeInclusao("cnpj", "60.701.190/0001-04"), LIVRE)).isNotNull();
         }
 
         @Test
@@ -177,7 +181,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.existsByValorChave(anyString())).thenReturn(false);
             contaCadastrada(PersonType.PJ, 20);
 
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cnpj", "60701190000104")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cnpj", "60701190000104"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Limite de 20 chaves");
         }
@@ -185,7 +189,7 @@ class PixKeyServiceTest {
         @Test
         @DisplayName("rejeita tipo de chave nao implementado antes de tocar no banco")
         void rejeitaTipoInvalido() {
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cpf", "11144477735")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cpf", "11144477735"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Tipo de chave invalido");
 
@@ -195,7 +199,7 @@ class PixKeyServiceTest {
         @Test
         @DisplayName("delega a validacao do valor para a Strategy do tipo")
         void rejeitaValorInvalidoParaOTipo() {
-            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cnpj", "60701190000105")))
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("cnpj", "60701190000105"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("digitos verificadores");
 
@@ -207,7 +211,7 @@ class PixKeyServiceTest {
         void falhaSemStrategy() {
             PixKeyService semValidators = new PixKeyService(pixKeyRepository, accountRepository, List.of());
 
-            assertThatThrownBy(() -> semValidators.incluir(requisicaoDeInclusao("email", "maria@itau.com.br")))
+            assertThatThrownBy(() -> semValidators.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Nao ha validador implementado");
         }
@@ -227,7 +231,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
             when(pixKeyRepository.save(chave)).thenReturn(chave);
 
-            PixKeyResponse resposta = service.alterar(chave.getId(), requisicao);
+            PixKeyResponse resposta = service.alterar(chave.getId(), requisicao, LIVRE);
 
             assertThat(resposta.id()).isEqualTo(chave.getId().toString());
             assertThat(resposta.tipoConta()).isEqualTo("poupanca");
@@ -246,7 +250,7 @@ class PixKeyServiceTest {
             UUID id = UUID.randomUUID();
             when(pixKeyRepository.findById(id)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.alterar(id, requisicao))
+            assertThatThrownBy(() -> service.alterar(id, requisicao, LIVRE))
                     .isInstanceOf(PixKeyNotFoundException.class);
         }
 
@@ -257,7 +261,7 @@ class PixKeyServiceTest {
             chave.inativar();
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
 
-            assertThatThrownBy(() -> service.alterar(chave.getId(), requisicao))
+            assertThatThrownBy(() -> service.alterar(chave.getId(), requisicao, LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("inativa nao pode ser alterada");
 
@@ -273,7 +277,7 @@ class PixKeyServiceTest {
             UpdatePixKeyRequest invalida =
                     new UpdatePixKeyRequest("salario", "4321", "87654321", "Mariana", "Souza");
 
-            assertThatThrownBy(() -> service.alterar(chave.getId(), invalida))
+            assertThatThrownBy(() -> service.alterar(chave.getId(), invalida, LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Tipo de conta invalido");
         }
@@ -290,7 +294,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
             when(pixKeyRepository.save(chave)).thenReturn(chave);
 
-            InactivatedPixKeyResponse resposta = service.inativar(chave.getId());
+            InactivatedPixKeyResponse resposta = service.inativar(chave.getId(), LIVRE);
 
             assertThat(chave.getStatus()).isEqualTo(KeyStatus.INACTIVE);
             assertThat(resposta.dataHoraInativacao()).isNotEmpty();
@@ -305,7 +309,7 @@ class PixKeyServiceTest {
             chave.inativar();
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
 
-            assertThatThrownBy(() -> service.inativar(chave.getId()))
+            assertThatThrownBy(() -> service.inativar(chave.getId(), LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("ja foi desativada");
         }
@@ -316,7 +320,7 @@ class PixKeyServiceTest {
             UUID id = UUID.randomUUID();
             when(pixKeyRepository.findById(id)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.inativar(id)).isInstanceOf(PixKeyNotFoundException.class);
+            assertThatThrownBy(() -> service.inativar(id, LIVRE)).isInstanceOf(PixKeyNotFoundException.class);
         }
     }
 
@@ -331,7 +335,7 @@ class PixKeyServiceTest {
                     AGENCIA, CONTA, "Maria", null);
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
 
-            PixKeySearchResponse resposta = service.consultarPorId(chave.getId());
+            PixKeySearchResponse resposta = service.consultarPorId(chave.getId(), LIVRE);
 
             assertThat(resposta.dataHoraInclusao()).matches("\\d{2}/\\d{2}/\\d{4}");
             assertThat(resposta.dataHoraInativacao()).isEmpty();
@@ -345,7 +349,7 @@ class PixKeyServiceTest {
             chave.inativar();
             when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
 
-            assertThatThrownBy(() -> service.consultarPorId(chave.getId()))
+            assertThatThrownBy(() -> service.consultarPorId(chave.getId(), LIVRE))
                     .isInstanceOf(PixKeyNotFoundException.class);
         }
 
@@ -355,7 +359,7 @@ class PixKeyServiceTest {
             UUID id = UUID.randomUUID();
             when(pixKeyRepository.findById(id)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.consultarPorId(id)).isInstanceOf(PixKeyNotFoundException.class);
+            assertThatThrownBy(() -> service.consultarPorId(id, LIVRE)).isInstanceOf(PixKeyNotFoundException.class);
         }
 
         @Test
@@ -364,7 +368,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.findByStatusAndNumeroAgenciaAndNumeroConta(KeyStatus.ACTIVE, AGENCIA, CONTA))
                     .thenReturn(List.of(chaveExistente()));
 
-            assertThat(service.consultar(null, AGENCIA, CONTA, null)).hasSize(1);
+            assertThat(service.consultar(null, AGENCIA, CONTA, null, LIVRE)).hasSize(1);
         }
 
         @Test
@@ -373,7 +377,7 @@ class PixKeyServiceTest {
             when(pixKeyRepository.findByStatusAndTipoChave(KeyStatus.ACTIVE, KeyType.EMAIL))
                     .thenReturn(List.of(chaveExistente()));
 
-            assertThat(service.consultar(null, null, null, "email")).hasSize(1);
+            assertThat(service.consultar(null, null, null, "email", LIVRE)).hasSize(1);
         }
 
         @Test
@@ -383,13 +387,13 @@ class PixKeyServiceTest {
                     KeyStatus.ACTIVE, AGENCIA, CONTA, KeyType.EMAIL))
                     .thenReturn(List.of(chaveExistente()));
 
-            assertThat(service.consultar(null, AGENCIA, CONTA, "email")).hasSize(1);
+            assertThat(service.consultar(null, AGENCIA, CONTA, "email", LIVRE)).hasSize(1);
         }
 
         @Test
         @DisplayName("nao aceita id combinado com a consulta por filtros")
         void rejeitaIdNosFiltros() {
-            assertThatThrownBy(() -> service.consultar(UUID.randomUUID().toString(), AGENCIA, CONTA, null))
+            assertThatThrownBy(() -> service.consultar(UUID.randomUUID().toString(), AGENCIA, CONTA, null, LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("nao aceita outros filtros");
         }
@@ -397,7 +401,7 @@ class PixKeyServiceTest {
         @Test
         @DisplayName("exige agencia e conta informadas juntas")
         void exigeAgenciaEContaJuntas() {
-            assertThatThrownBy(() -> service.consultar(null, AGENCIA, null, null))
+            assertThatThrownBy(() -> service.consultar(null, AGENCIA, null, null, LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("devem ser informados juntos");
         }
@@ -405,7 +409,7 @@ class PixKeyServiceTest {
         @Test
         @DisplayName("exige ao menos um filtro")
         void exigeAoMenosUmFiltro() {
-            assertThatThrownBy(() -> service.consultar(null, null, null, null))
+            assertThatThrownBy(() -> service.consultar(null, null, null, null, LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("ao menos um filtro");
         }
@@ -413,7 +417,7 @@ class PixKeyServiceTest {
         @Test
         @DisplayName("rejeita tipo de chave invalido no filtro")
         void rejeitaTipoInvalidoNoFiltro() {
-            assertThatThrownBy(() -> service.consultar(null, null, null, "aleatorio"))
+            assertThatThrownBy(() -> service.consultar(null, null, null, "aleatorio", LIVRE))
                     .isInstanceOf(PixValidationException.class)
                     .hasMessageContaining("Tipo de chave invalido");
         }
@@ -424,9 +428,105 @@ class PixKeyServiceTest {
             when(pixKeyRepository.findByStatusAndTipoChave(KeyStatus.ACTIVE, KeyType.CNPJ))
                     .thenReturn(List.of());
 
-            assertThatThrownBy(() -> service.consultar(null, null, null, "cnpj"))
+            assertThatThrownBy(() -> service.consultar(null, null, null, "cnpj", LIVRE))
                     .isInstanceOf(PixKeyNotFoundException.class)
                     .hasMessageContaining("Nenhuma chave PIX encontrada");
+        }
+    }
+
+    @Nested
+    @DisplayName("Dono por recurso (login ligado)")
+    class Dono {
+
+        private final Acesso maria = Acesso.doUsuario("maria",
+                List.of(new ContaRef(AGENCIA, CONTA), new ContaRef("4321", "11223344")));
+        private final Acesso joao = Acesso.doUsuario("joao", List.of(new ContaRef("5678", "11112222")));
+
+        @Test
+        @DisplayName("inclui chave em conta propria")
+        void incluiEmContaPropria() {
+            when(pixKeyRepository.existsByValorChave(anyString())).thenReturn(false);
+            contaCadastrada(PersonType.PF, 0);
+            when(pixKeyRepository.save(any(PixKey.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            assertThat(service.incluir(requisicaoDeInclusao("email", "maria@itau.com.br"), maria)).isNotNull();
+        }
+
+        @Test
+        @DisplayName("nega (403) incluir chave em conta de outro usuario")
+        void negaIncluirEmContaAlheia() {
+            when(pixKeyRepository.existsByValorChave(anyString())).thenReturn(false);
+            when(accountRepository.findByNumeroAgenciaAndNumeroConta(AGENCIA, CONTA))
+                    .thenReturn(Optional.of(new Account(AGENCIA, CONTA, PersonType.PF, "maria")));
+
+            assertThatThrownBy(() -> service.incluir(requisicaoDeInclusao("email", "joao@itau.com.br"), joao))
+                    .isInstanceOf(AcessoNegadoException.class)
+                    .hasMessageContaining("nao pertence ao usuario joao");
+            verify(pixKeyRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("chave de outro usuario responde 404 na consulta por id")
+        void consultaPorIdDeChaveAlheia() {
+            PixKey chave = chaveExistente();
+            when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
+
+            assertThat(service.consultarPorId(chave.getId(), maria).id()).isEqualTo(chave.getId().toString());
+            assertThatThrownBy(() -> service.consultarPorId(chave.getId(), joao))
+                    .isInstanceOf(PixKeyNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("chave de outro usuario responde 404 na alteracao e na inativacao")
+        void alteraEInativaChaveAlheia() {
+            PixKey chave = chaveExistente();
+            when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
+            UpdatePixKeyRequest req = new UpdatePixKeyRequest("corrente", "5678", "11112222", "Joao", "Lima");
+
+            assertThatThrownBy(() -> service.alterar(chave.getId(), req, joao))
+                    .isInstanceOf(PixKeyNotFoundException.class);
+            assertThatThrownBy(() -> service.inativar(chave.getId(), joao))
+                    .isInstanceOf(PixKeyNotFoundException.class);
+            verify(pixKeyRepository, never()).save(any());
+            assertThat(chave.isInativa()).isFalse();
+        }
+
+        @Test
+        @DisplayName("nega (403) mover a propria chave para conta de outro usuario")
+        void negaMoverParaContaAlheia() {
+            PixKey chave = chaveExistente();
+            when(pixKeyRepository.findById(chave.getId())).thenReturn(Optional.of(chave));
+            UpdatePixKeyRequest req = new UpdatePixKeyRequest("corrente", "5678", "11112222", "Maria", "Silva");
+
+            assertThatThrownBy(() -> service.alterar(chave.getId(), req, maria))
+                    .isInstanceOf(AcessoNegadoException.class);
+            verify(pixKeyRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("filtro por agencia + conta de outro usuario nao encontra nada e nem consulta o banco")
+        void filtraContaAlheia() {
+            assertThatThrownBy(() -> service.consultar(null, AGENCIA, CONTA, null, joao))
+                    .isInstanceOf(PixKeyNotFoundException.class);
+            verify(pixKeyRepository, never()).findByStatusAndNumeroAgenciaAndNumeroConta(any(), anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("filtro por tipo devolve so as chaves das contas do usuario")
+        void filtraTipoNasContasDoUsuario() {
+            PixKey daConta1 = chaveExistente();
+            PixKey daConta2 = new PixKey(KeyType.EMAIL, "pj@itau.com.br", AccountType.CORRENTE,
+                    "4321", "11223344", "Maria", "Silva");
+            when(pixKeyRepository.findByStatusAndNumeroAgenciaAndNumeroContaAndTipoChave(
+                    KeyStatus.ACTIVE, AGENCIA, CONTA, KeyType.EMAIL)).thenReturn(List.of(daConta1));
+            when(pixKeyRepository.findByStatusAndNumeroAgenciaAndNumeroContaAndTipoChave(
+                    KeyStatus.ACTIVE, "4321", "11223344", KeyType.EMAIL)).thenReturn(List.of(daConta2));
+
+            List<PixKeySearchResponse> achadas = service.consultar(null, null, null, "email", maria);
+
+            assertThat(achadas).extracting(PixKeySearchResponse::valorChave)
+                    .containsExactlyInAnyOrder("maria@itau.com.br", "pj@itau.com.br");
+            verify(pixKeyRepository, never()).findByStatusAndTipoChave(any(), any());
         }
     }
 }

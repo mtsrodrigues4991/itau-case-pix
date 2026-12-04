@@ -13,11 +13,17 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
-    # garante que o data.sql rode depois do Hibernate criar o schema
-    defer-datasource-initialization: true
-  sql:
-    init:
-      mode: always
+
+pix:
+  auth:
+    # false = API aberta como antes do login (cenarios antigos, sem token)
+    enabled: ${PIX_AUTH_ENABLED:true}
+    # HS256: pelo menos 32 bytes. O default serve so para dev/demo; defina JWT_SECRET fora disso.
+    jwt-secret: ${JWT_SECRET:dev-only-pix-jwt-secret-troque-em-producao}
+    jwt-ttl: ${JWT_TTL:1h}
+  seed:
+    # usuarios carga0001..cargaNNNN (senha carga123), cada um dono de uma conta PJ 9000/9NNNNNNN
+    load-users: ${PIX_LOAD_USERS:500}
 
 server:
   port: ${SERVER_PORT:8080}

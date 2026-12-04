@@ -17,6 +17,7 @@
     <properties>
         <java.version>17</java.version>
         <jacoco.version>0.8.15</jacoco.version>
+        <springdoc.version>3.2.1</springdoc.version>
     </properties>
 
     <dependencies>
@@ -31,6 +32,19 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- Login com JWT (HS256): Spring Security como resource server -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+
+        <!-- Documento OpenAPI em /v3/api-docs e Swagger UI em /swagger-ui.html -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
 
         <!-- Banco de execucao (dev/demo): PostgreSQL em container -->

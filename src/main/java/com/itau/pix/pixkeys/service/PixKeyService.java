@@ -1,5 +1,7 @@
 package com.itau.pix.pixkeys.service;
 
+import com.itau.pix.auth.Acesso;
+import com.itau.pix.auth.ContaRef;
 import com.itau.pix.pixkeys.domain.Account;
 import com.itau.pix.pixkeys.domain.AccountType;
 import com.itau.pix.pixkeys.domain.KeyStatus;
@@ -10,6 +12,7 @@ import com.itau.pix.pixkeys.dto.InactivatedPixKeyResponse;
 import com.itau.pix.pixkeys.dto.PixKeyResponse;
 import com.itau.pix.pixkeys.dto.PixKeySearchResponse;
 import com.itau.pix.pixkeys.dto.UpdatePixKeyRequest;
+import com.itau.pix.pixkeys.exception.AcessoNegadoException;
 import com.itau.pix.pixkeys.exception.PixKeyNotFoundException;
 import com.itau.pix.pixkeys.exception.PixValidationException;
 import com.itau.pix.pixkeys.repository.AccountRepository;
@@ -18,9 +21,14 @@ import com.itau.pix.pixkeys.validator.PixKeyValidator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Regras do cadastro de chaves. Cada metodo recebe o {@link Acesso} de quem chama: com o login ligado,
+ * uma chave pertence ao dono da conta dela, e chave de outro usuario se comporta como inexistente (404).
+ */
 @Service
 public class PixKeyService {
 
@@ -37,7 +45,7 @@ public class PixKeyService {
     }
 
     @Transactional
-    public UUID incluir(CreatePixKeyRequest request) {
+    public UUID incluir(CreatePixKeyRequest request, Acesso acesso) {
         KeyType tipoChave = KeyType.from(request.tipoChave());
         AccountType tipoConta = AccountType.from(request.tipoConta());
 
@@ -54,6 +62,7 @@ public class PixKeyService {
                 .findByNumeroAgenciaAndNumeroConta(request.numeroAgencia(), request.numeroConta())
                 .orElseThrow(() -> new PixValidationException("Conta nao encontrada para agencia "
                         + request.numeroAgencia() + " e conta " + request.numeroConta()));
+        exigirDono(acesso, request.numeroAgencia(), request.numeroConta());
 
         long chavesDaConta = pixKeyRepository
                 .countByNumeroAgenciaAndNumeroConta(request.numeroAgencia(), request.numeroConta());
@@ -75,11 +84,13 @@ public class PixKeyService {
     }
 
     @Transactional
-    public PixKeyResponse alterar(UUID id, UpdatePixKeyRequest request) {
-        PixKey chave = buscarObrigatoria(id);
+    public PixKeyResponse alterar(UUID id, UpdatePixKeyRequest request, Acesso acesso) {
+        PixKey chave = buscarObrigatoria(id, acesso);
         if (chave.isInativa()) {
             throw new PixValidationException("Chave PIX inativa nao pode ser alterada");
         }
+        // mover a chave so para outra conta do proprio usuario
+        exigirDono(acesso, request.numeroAgencia(), request.numeroConta());
 
         chave.alterarVinculo(AccountType.from(request.tipoConta()),
                 request.numeroAgencia(),
@@ -91,8 +102,8 @@ public class PixKeyService {
     }
 
     @Transactional
-    public InactivatedPixKeyResponse inativar(UUID id) {
-        PixKey chave = buscarObrigatoria(id);
+    public InactivatedPixKeyResponse inativar(UUID id, Acesso acesso) {
+        PixKey chave = buscarObrigatoria(id, acesso);
         if (chave.isInativa()) {
             throw new PixValidationException("Chave PIX ja foi desativada em "
                     + chave.getDataHoraInativacao());
@@ -104,8 +115,8 @@ public class PixKeyService {
 
     /** Consulta por ID. Chave inativa nao pode ser consultada, logo responde 404. */
     @Transactional(readOnly = true)
-    public PixKeySearchResponse consultarPorId(UUID id) {
-        PixKey chave = buscarObrigatoria(id);
+    public PixKeySearchResponse consultarPorId(UUID id, Acesso acesso) {
+        PixKey chave = buscarObrigatoria(id, acesso);
         if (chave.isInativa()) {
             throw new PixKeyNotFoundException("Chave PIX nao encontrada para o id " + id);
         }
@@ -120,7 +131,8 @@ public class PixKeyService {
     public List<PixKeySearchResponse> consultar(String id,
                                                 String numeroAgencia,
                                                 String numeroConta,
-                                                String tipoChave) {
+                                                String tipoChave,
+                                                Acesso acesso) {
         if (id != null && !id.isBlank()) {
             throw new PixValidationException(
                     "A consulta por id nao aceita outros filtros. Utilize GET /api/v1/pix-keys/{id}");
@@ -138,12 +150,37 @@ public class PixKeyService {
                     "Informe ao menos um filtro: numeroAgencia + numeroConta e/ou tipoChave");
         }
 
-        List<PixKey> encontradas = buscar(temAgencia, numeroAgencia, numeroConta, tipo);
+        List<PixKey> encontradas = buscar(temAgencia, numeroAgencia, numeroConta, tipo, acesso);
         if (encontradas.isEmpty()) {
             throw new PixKeyNotFoundException("Nenhuma chave PIX encontrada para os filtros informados");
         }
 
         return encontradas.stream().map(PixKeySearchResponse::of).toList();
+    }
+
+    /** Com o login ligado, so as contas do usuario entram na busca; conta de outro usuario = nenhum resultado. */
+    private List<PixKey> buscar(boolean porConta, String numeroAgencia, String numeroConta, KeyType tipo,
+                                Acesso acesso) {
+        if (!acesso.restrito()) {
+            return buscar(porConta, numeroAgencia, numeroConta, tipo);
+        }
+        if (porConta) {
+            return acesso.ehDono(numeroAgencia, numeroConta)
+                    ? buscar(true, numeroAgencia, numeroConta, tipo)
+                    : List.of();
+        }
+        List<PixKey> todas = new ArrayList<>();
+        for (ContaRef conta : acesso.contas()) {
+            todas.addAll(buscar(true, conta.numeroAgencia(), conta.numeroConta(), tipo));
+        }
+        return todas;
+    }
+
+    private void exigirDono(Acesso acesso, String numeroAgencia, String numeroConta) {
+        if (!acesso.ehDono(numeroAgencia, numeroConta)) {
+            throw new AcessoNegadoException("A conta " + numeroAgencia + "/" + numeroConta
+                    + " nao pertence ao usuario " + acesso.usuario());
+        }
     }
 
     private List<PixKey> buscar(boolean porConta, String numeroAgencia, String numeroConta, KeyType tipo) {
@@ -158,8 +195,10 @@ public class PixKeyService {
         return pixKeyRepository.findByStatusAndTipoChave(KeyStatus.ACTIVE, tipo);
     }
 
-    private PixKey buscarObrigatoria(UUID id) {
+    /** Chave de outra pessoa responde igual a chave inexistente: 404, sem revelar que o id existe. */
+    private PixKey buscarObrigatoria(UUID id, Acesso acesso) {
         return pixKeyRepository.findById(id)
+                .filter(chave -> acesso.ehDono(chave.getNumeroAgencia(), chave.getNumeroConta()))
                 .orElseThrow(() -> new PixKeyNotFoundException("Chave PIX nao encontrada para o id " + id));
     }
 

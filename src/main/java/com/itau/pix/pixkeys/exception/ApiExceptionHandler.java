@@ -1,5 +1,6 @@
 package com.itau.pix.pixkeys.exception;
 
+import com.itau.pix.auth.CredenciaisInvalidasException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,7 @@ import java.util.stream.Collectors;
 /**
  * Ponto unico de traducao de excecao para resposta HTTP.
  * Regra do case: validacao/negocio = 422, recurso inexistente = 404, corpo sempre {"mensagem": "..."}.
+ * Login: credencial errada = 401, conta de outro usuario = 403 (chave de outro usuario = 404, sem revelar que existe).
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -21,6 +23,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(PixKeyNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleNotFound(PixKeyNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(CredenciaisInvalidasException.class)
+    public ResponseEntity<ErrorResponse> handleCredenciais(CredenciaisInvalidasException e) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(AcessoNegadoException.class)
+    public ResponseEntity<ErrorResponse> handleAcessoNegado(AcessoNegadoException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ErrorResponse(e.getMessage()));
     }
 
     @ExceptionHandler(PixValidationException.class)

@@ -15,6 +15,8 @@ import jakarta.persistence.UniqueConstraint;
  * a conta e PF ou PJ? Dessa resposta sai o limite de chaves (5 ou 20).
  *
  * Nao ha relacionamento JPA com {@link PixKey}: a ligacao e por lookup de agencia + conta.
+ *
+ * {@code dono} e o usuario do login que pode usar a conta: as chaves de uma conta pertencem ao dono dela.
  */
 @Entity
 @Table(name = "account", uniqueConstraints = {
@@ -37,6 +39,9 @@ public class Account {
     @Column(name = "tipo_pessoa", nullable = false, length = 2)
     private PersonType tipoPessoa;
 
+    @Column(name = "dono", length = 30)
+    private String dono;
+
     protected Account() {
         // exigido pelo JPA
     }
@@ -45,6 +50,11 @@ public class Account {
         this.numeroAgencia = numeroAgencia;
         this.numeroConta = numeroConta;
         this.tipoPessoa = tipoPessoa;
+    }
+
+    public Account(String numeroAgencia, String numeroConta, PersonType tipoPessoa, String dono) {
+        this(numeroAgencia, numeroConta, tipoPessoa);
+        this.dono = dono;
     }
 
     public int limiteDeChaves() {
@@ -65,5 +75,13 @@ public class Account {
 
     public PersonType getTipoPessoa() {
         return tipoPessoa;
+    }
+
+    public String getDono() {
+        return dono;
+    }
+
+    public void setDono(String dono) {
+        this.dono = dono;
     }
 }
