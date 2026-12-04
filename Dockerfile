@@ -9,8 +9,8 @@ COPY src ./src
 RUN mvn -B -q package -DskipTests \
  && cp "$(ls target/*.jar | grep -v '\.original$' | head -1)" /app.jar
 
-FROM eclipse-temurin:17-jre-alpine
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 app -G app
+FROM eclipse-temurin:17-jre
+RUN groupadd -r -g 10001 app && useradd -r -u 10001 -g app app
 # Usuário numérico: o Kubernetes consegue provar que não é root (Pod Security "restricted").
 USER 10001
 COPY --from=build /app.jar /app/app.jar
