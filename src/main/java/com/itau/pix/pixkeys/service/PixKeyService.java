@@ -116,7 +116,6 @@ public class PixKeyService {
      * Consulta por filtros combinaveis: agencia+conta e/ou tipo de chave.
      * O id nao e aceito aqui — o case proibe combina-lo com outros filtros e ha endpoint proprio para ele.
      */
-    @Transactional(readOnly = true)
     public List<PixKeySearchResponse> consultar(String id,
                                                 String numeroAgencia,
                                                 String numeroConta,
