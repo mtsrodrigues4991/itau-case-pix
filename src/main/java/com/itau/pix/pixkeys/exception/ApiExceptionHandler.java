@@ -53,7 +53,8 @@ public class ApiExceptionHandler {
     /** Ex.: id no path que nao e um UUID valido. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTipoInvalido(MethodArgumentTypeMismatchException e) {
-        return unprocessable("Valor invalido para o parametro '" + e.getName() + "'");
+        String esperado = e.getRequiredType() != null ? " (esperado: " + e.getRequiredType().getSimpleName() + ")" : "";
+        return unprocessable("Valor invalido para o parametro '" + e.getName() + "'" + esperado);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
